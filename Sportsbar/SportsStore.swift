@@ -15,6 +15,10 @@ final class SportsStore: ObservableObject {
     private let settings: AppSettings
     private var refreshTask: Task<Void, Never>?
 
+    // DEV: simulated-live support.
+    @Published private var simulatedTick = 0
+    private var simulationTask: Task<Void, Never>?
+
     /// Poll at the user's live interval when something is live, else the fixed
     /// idle interval.
     private var refreshInterval: TimeInterval {
@@ -24,7 +28,7 @@ final class SportsStore: ObservableObject {
     }
 
     var hasLiveEvents: Bool {
-        eventsBySport.values.flatMap { $0 }.contains { $0.isLive }
+        Sport.allCases.contains { !liveEvents(for: $0).isEmpty }
     }
 
     init(settings: AppSettings) {
@@ -33,8 +37,19 @@ final class SportsStore: ObservableObject {
 
     // MARK: - Fetching
 
+    /// Real events for a sport, with any simulated live event prepended.
     func events(for sport: Sport) -> [SportsEvent] {
-        eventsBySport[sport] ?? []
+        let real = eventsBySport[sport] ?? []
+        if let sim = simulatedEvent(for: sport) {
+            return [sim] + real
+        }
+        return real
+    }
+
+    /// DEV: the current simulated live event for a sport, if enabled.
+    private func simulatedEvent(for sport: Sport) -> SportsEvent? {
+        guard settings.simulatedLiveSports.contains(sport) else { return nil }
+        return LiveSimulator(tick: simulatedTick).liveEvents(for: [sport])[sport]
     }
 
     /// Upcoming + live events for a sport, oldest-live first then soonest.
@@ -129,5 +144,19 @@ final class SportsStore: ObservableObject {
     func stopAutoRefresh() {
         refreshTask?.cancel()
         refreshTask = nil
+    }
+
+    // MARK: - Simulation (DEV)
+
+    /// DEV: advance the simulated live data every 30s. Idempotent.
+    func startSimulationLoop() {
+        guard simulationTask == nil else { return }
+        simulationTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30 * 1_000_000_000)
+                if Task.isCancelled { break }
+                self?.simulatedTick += 1
+            }
+        }
     }
 }

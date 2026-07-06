@@ -91,12 +91,13 @@ struct MenuBarResolver {
         case .football:
             return event.compactScore
         case .formula1:
-            if !favoriteDriverID.isEmpty,
-               let fav = event.competitors.first(where: { $0.id == favoriteDriverID }),
-               let order = fav.order {
-                return "P\(order)"
-            }
-            return nil
+            // Prefer the favourite driver; fall back to the current leader.
+            let driver = event.competitors.first(where: { $0.id == favoriteDriverID })
+                ?? event.competitors.min(by: { ($0.order ?? 99) < ($1.order ?? 99) })
+            guard let driver, let order = driver.order else { return nil }
+            var text = "P\(order)"
+            if let badge = driver.f1Status?.badge { text += " \(badge)" }  // e.g. "P3 PIT"
+            return text
         case .mma:
             return nil
         }

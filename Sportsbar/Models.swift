@@ -64,6 +64,39 @@ enum EventState: String, Codable {
     }
 }
 
+// MARK: - F1 driver status
+
+/// On-track status of an F1 driver during a live session, derived from ESPN's
+/// competitor `status.type.name` (e.g. STATUS_RACING / STATUS_IN_PIT / ...).
+enum F1Status: String, Codable {
+    case racing
+    case pit        // in the pits
+    case out        // retired / DNF / crashed out
+    case finished   // classified
+    case scheduled  // not started
+
+    /// Short badge shown next to the position (nil = nothing to badge).
+    var badge: String? {
+        switch self {
+        case .pit: return "PIT"
+        case .out: return "OUT"
+        case .racing, .finished, .scheduled: return nil
+        }
+    }
+
+    init(espnStatusName: String?) {
+        switch (espnStatusName ?? "").uppercased() {
+        case let s where s.contains("PIT"): self = .pit
+        case let s where s.contains("RETIR"), let s where s.contains("DNF"),
+             let s where s.contains("OUT"), let s where s.contains("DNS"),
+             let s where s.contains("WITHDRAW"): self = .out
+        case let s where s.contains("CLASSIFIED"), let s where s.contains("FINAL"): self = .finished
+        case let s where s.contains("RACING"), let s where s.contains("IN_PROGRESS"): self = .racing
+        default: self = .racing
+        }
+    }
+}
+
 // MARK: - Competitor
 
 /// One side of an event: a football team, an F1 driver, or an MMA fighter.
@@ -72,10 +105,19 @@ struct Competitor: Identifiable, Codable, Hashable {
     var name: String        // display name (team / driver / fighter)
     var shortName: String
     var score: String?      // football goals; nil for others
-    var order: Int?         // finishing / grid position (F1)
+    var order: Int?         // finishing / grid / running position (F1)
     var isWinner: Bool
     var isHome: Bool
     var logoURL: String?
+
+    // F1-specific live detail (nil for other sports / when unavailable).
+    var f1Status: F1Status? = nil
+    var carNumber: String? = nil
+    var team: String? = nil        // constructor, e.g. "Ferrari"
+    var teamColorHex: String? = nil // e.g. "DC0000"
+    var gap: String? = nil          // gap to leader / ahead, e.g. "+4.2s"
+    var lapsCompleted: Int? = nil
+    var pitsTaken: Int? = nil
 }
 
 // MARK: - Event

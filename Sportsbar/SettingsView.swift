@@ -188,11 +188,31 @@ private struct SportsSettings: View {
                     }
                 }
             }
+
+            simulateSection
         }
         .padding(14)
         .onAppear {
             // Open the section for the sport the user was just viewing.
             if expanded.isEmpty { expanded = [initialSport] }
+        }
+    }
+
+    // MARK: Simulate live (DEV)
+
+    private var simulateSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider().padding(.bottom, 4)
+            SettingsSectionHeader("Simulate Live", "ladybug.fill", iconColor: .white.opacity(0.6))
+            Text("Developer aid: fake a live event for the checked sports (updates every 30s) so you can preview how live scores look off-season.")
+                .font(.caption2).foregroundStyle(.secondary)
+            ForEach(Sport.allCases) { sport in
+                CheckRow(
+                    title: sport.title,
+                    symbol: sport.menuBarSymbol,
+                    isOn: settings.simulatedLiveSports.contains(sport)
+                ) { settings.toggleSimulatedLive(sport) }
+            }
         }
     }
 
@@ -346,9 +366,10 @@ private struct RadioRow: View {
     }
 }
 
-/// A checkbox-style option row.
+/// A checkbox-style option row (optionally with a leading symbol).
 private struct CheckRow: View {
     let title: String
+    var symbol: String? = nil
     let isOn: Bool
     let action: () -> Void
     var body: some View {
@@ -356,6 +377,9 @@ private struct CheckRow: View {
             HStack {
                 Image(systemName: isOn ? "checkmark.square.fill" : "square")
                     .foregroundStyle(isOn ? Color.accentColor : .secondary)
+                if let symbol {
+                    Image(systemName: symbol).frame(width: 18)
+                }
                 Text(title).font(.system(size: 13))
                 Spacer()
             }

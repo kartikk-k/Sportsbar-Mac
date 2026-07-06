@@ -56,6 +56,10 @@ final class AppSettings: ObservableObject {
     @AppStorage("favoriteDriverName") var favoriteDriverName = ""
     @AppStorage("lastSport") private var lastSportRaw = Sport.football.rawValue
 
+    /// DEV: which sports to fake a live event for (comma-separated raw values).
+    /// Temporary testing aid — lets us see live representations off-season.
+    @AppStorage("simulatedLiveSports") private var simulatedLiveSportsRaw = ""
+
     /// How often to poll while an event is LIVE, in seconds. User-adjustable
     /// via a slider, clamped to [liveRefreshMin, liveRefreshMax].
     @AppStorage("liveRefreshSeconds") var liveRefreshSeconds: Double = 60
@@ -99,6 +103,24 @@ final class AppSettings: ObservableObject {
         // Never allow an empty selection — keep at least one league.
         if current.isEmpty { current = [id] }
         selectedFootballLeagues = current
+    }
+
+    /// DEV: sports currently being simulated as live.
+    var simulatedLiveSports: Set<Sport> {
+        get {
+            Set(simulatedLiveSportsRaw.split(separator: ",")
+                .compactMap { Sport(rawValue: String($0)) })
+        }
+        set {
+            simulatedLiveSportsRaw = newValue.map(\.rawValue).sorted().joined(separator: ",")
+            objectWillChange.send()
+        }
+    }
+
+    func toggleSimulatedLive(_ sport: Sport) {
+        var current = simulatedLiveSports
+        if current.contains(sport) { current.remove(sport) } else { current.insert(sport) }
+        simulatedLiveSports = current
     }
 
     /// Build the ESPN endpoints to fetch for a given sport.

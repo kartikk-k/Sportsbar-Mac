@@ -93,6 +93,7 @@ private struct ESPNStatus: Decodable {
 }
 
 private struct ESPNStatusType: Decodable {
+    let name: String?           // e.g. STATUS_CLASSIFIED / STATUS_IN_PIT
     let state: String?         // pre / in / post
     let completed: Bool?
     let description: String?    // "Scheduled", "In Progress", "Final"
@@ -108,6 +109,32 @@ private struct ESPNCompetitor: Decodable {
     let order: Int?
     let team: ESPNTeam?
     let athlete: ESPNAthlete?
+    // F1 live extras (present on the scoreboard during a session).
+    let status: ESPNCompetitorStatus?
+    let vehicle: ESPNVehicle?
+    let statistics: [ESPNStatCategory]?
+}
+
+private struct ESPNCompetitorStatus: Decodable {
+    let type: ESPNStatusType?
+}
+
+private struct ESPNVehicle: Decodable {
+    let number: String?
+    let manufacturer: String?
+    let teamColor: String?
+}
+
+/// A statistics category (e.g. "general") holding individual stat entries.
+private struct ESPNStatCategory: Decodable {
+    let stats: [ESPNStat]?
+}
+
+private struct ESPNStat: Decodable {
+    let name: String?
+    let abbreviation: String?
+    let value: Double?
+    let displayValue: String?
 }
 
 private struct ESPNTeam: Decodable {
@@ -315,15 +342,30 @@ struct ESPNService {
                 )
             } else {
                 let athlete = c.athlete
+                // Extract F1 live detail from the statistics/status/vehicle blocks.
+                let stats = flattenStats(c.statistics)
+                let f1Status: F1Status? = sport == .formula1
+                    ? F1Status(espnStatusName: c.status?.type?.name)
+                    : nil
+                // ESPN's `place` stat is the running position; fall back to order.
+                let position = stats["place"].flatMap { Int($0.value ?? 0) }
+                    ?? stats["P"].flatMap { Int($0.value ?? 0) }
                 return Competitor(
                     id: c.id ?? athlete?.id ?? UUID().uuidString,
                     name: athlete?.displayName ?? "—",
                     shortName: athlete?.shortName ?? athlete?.displayName ?? "—",
                     score: c.score,
-                    order: c.order,
+                    order: (position ?? 0) > 0 ? position : c.order,
                     isWinner: c.winner ?? false,
                     isHome: isHome,
-                    logoURL: athlete?.headshot?.href ?? athlete?.flag?.href
+                    logoURL: athlete?.headshot?.href ?? athlete?.flag?.href,
+                    f1Status: f1Status,
+                    carNumber: c.vehicle?.number,
+                    team: c.vehicle?.manufacturer,
+                    teamColorHex: c.vehicle?.teamColor,
+                    gap: nil,
+                    lapsCompleted: stats["lapsCompleted"].flatMap { Int($0.value ?? 0) },
+                    pitsTaken: stats["pitsTaken"].flatMap { Int($0.value ?? 0) }
                 )
             }
         }
@@ -352,6 +394,18 @@ struct ESPNService {
             note: comp.type?.text ?? comp.type?.abbreviation,
             flag: sport == .formula1 ? CountryFlags.flag(forRaceName: name) : nil
         )
+    }
+
+    /// Flatten ESPN's statistics categories into a name/abbr → stat lookup.
+    private func flattenStats(_ categories: [ESPNStatCategory]?) -> [String: ESPNStat] {
+        var map: [String: ESPNStat] = [:]
+        for cat in categories ?? [] {
+            for stat in cat.stats ?? [] {
+                if let n = stat.name { map[n] = stat }
+                if let a = stat.abbreviation { map[a] = stat }
+            }
+        }
+        return map
     }
 
     private func liveStatusDetail(sport: Sport, state: EventState, status: ESPNStatus?) -> String {

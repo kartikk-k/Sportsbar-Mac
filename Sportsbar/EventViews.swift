@@ -162,21 +162,15 @@ struct FormulaRow: View {
                     .foregroundStyle(.secondary)
             }
 
-            if let fav = favorite, let order = fav.order {
-                HStack(spacing: 6) {
-                    Image(systemName: "star.fill").foregroundStyle(.yellow).font(.caption2)
-                    Text("\(fav.name) — P\(order)")
-                        .font(.system(size: 13, weight: .semibold))
+            if !podium.isEmpty {
+                // Show the leaderboard; highlight the favourite if present.
+                ForEach(podium.prefix(6)) { driver in
+                    DriverRow(driver: driver, isFavorite: driver.id == favoriteDriverID)
                 }
-            } else if !podium.isEmpty {
-                ForEach(podium.prefix(3)) { driver in
-                    HStack(spacing: 8) {
-                        Text("P\(driver.order ?? 0)")
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24, alignment: .leading)
-                        Text(driver.name).font(.system(size: 13)).lineLimit(1)
-                    }
+                // If the favourite is outside the top 6, pin their row below.
+                if let fav = favorite, (fav.order ?? 99) > 6 {
+                    Divider().opacity(0.3)
+                    DriverRow(driver: fav, isFavorite: true)
                 }
             } else if event.state == .pre {
                 if let venue = event.venue {
@@ -189,6 +183,57 @@ struct FormulaRow: View {
         .padding(.horizontal, 10)
         .background(event.isLive ? Color.red.opacity(0.06) : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// One driver line in the F1 leaderboard: position, team-colour bar, car number,
+/// name, gap, and a PIT/OUT badge when applicable.
+struct DriverRow: View {
+    let driver: Competitor
+    let isFavorite: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("P\(driver.order ?? 0)")
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .foregroundStyle(isFavorite ? Color.primary : .secondary)
+                .frame(width: 26, alignment: .leading)
+
+            // Team colour bar.
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(Color(hex: driver.teamColorHex) ?? .secondary)
+                .frame(width: 3, height: 14)
+
+            if let num = driver.carNumber {
+                Text(num)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, alignment: .trailing)
+            }
+
+            Text(driver.name)
+                .font(.system(size: 13, weight: isFavorite ? .semibold : .regular))
+                .lineLimit(1)
+            if isFavorite {
+                Image(systemName: "star.fill").foregroundStyle(.yellow).font(.system(size: 9))
+            }
+
+            Spacer(minLength: 4)
+
+            if let badge = driver.f1Status?.badge {
+                Text(badge)
+                    .font(.system(size: 9, weight: .bold))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(badge == "OUT" ? Color.red.opacity(0.25) : Color.orange.opacity(0.25))
+                    .foregroundStyle(badge == "OUT" ? .red : .orange)
+                    .clipShape(Capsule())
+            } else if let gap = driver.gap {
+                Text(gap)
+                    .font(.system(size: 11, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
@@ -240,5 +285,22 @@ struct MMARow: View {
         .padding(.horizontal, 10)
         .background(event.isLive ? Color.red.opacity(0.06) : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+// MARK: - Color from hex
+
+extension Color {
+    /// Build a Color from a 6-digit hex string like "DC0000" (nil if invalid).
+    init?(hex: String?) {
+        guard var hex else { return nil }
+        hex = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        guard hex.count == 6, let value = Int(hex, radix: 16) else { return nil }
+        self.init(
+            .sRGB,
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
     }
 }

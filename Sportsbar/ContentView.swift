@@ -83,6 +83,7 @@ struct ContentView: View {
         .onAppear {
             selectedSport = settings.lastSport
             store.startAutoRefresh()
+            store.startSimulationLoop()
         }
     }
 
