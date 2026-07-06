@@ -117,12 +117,12 @@ struct LiveSimulator {
         let a = Competitor(
             id: "sim-mma-a", name: "Conor McGregor", shortName: "McGregor",
             score: nil, order: nil, isWinner: false, isHome: true,
-            logoURL: nil
+            logoURL: "https://a.espncdn.com/i/teamlogos/countries/500/irl.png"  // Ireland
         )
         let b = Competitor(
             id: "sim-mma-b", name: "Max Holloway", shortName: "Holloway",
             score: nil, order: nil, isWinner: false, isHome: false,
-            logoURL: nil
+            logoURL: "https://a.espncdn.com/i/teamlogos/countries/500/usa.png"  // USA
         )
         return SportsEvent(
             id: "sim-mma", sport: .mma,

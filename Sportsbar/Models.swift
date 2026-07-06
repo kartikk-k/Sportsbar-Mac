@@ -118,6 +118,15 @@ struct Competitor: Identifiable, Codable, Hashable {
     var gap: String? = nil          // gap to leader / ahead, e.g. "+4.2s"
     var lapsCompleted: Int? = nil
     var pitsTaken: Int? = nil
+
+    /// A 3-letter F1 driver code (VER, HAM…), derived from the last name.
+    /// Falls back to the first three letters of the display name.
+    var driverCode: String {
+        // shortName is often "L. Hamilton" or already "HAM"; prefer the surname.
+        let surname = name.split(separator: " ").last.map(String.init) ?? name
+        let letters = surname.uppercased().filter { $0.isLetter }
+        return String(letters.prefix(3))
+    }
 }
 
 // MARK: - Event
@@ -156,6 +165,25 @@ struct SportsEvent: Identifiable, Codable, Hashable {
         guard let h = homeCompetitor, let a = awayCompetitor,
               let hs = h.score, let as_ = a.score else { return nil }
         return "\(h.shortName) \(hs)–\(as_) \(a.shortName)"
+    }
+
+    /// F1 drivers sorted by running position.
+    var driversByPosition: [Competitor] {
+        competitors.filter { $0.order != nil }.sorted { ($0.order ?? 99) < ($1.order ?? 99) }
+    }
+
+    /// The 3-driver window for the compact F1 view: the focus driver plus the
+    /// one directly above and below. Falls back to the top 3 if no favourite is
+    /// in the field. `favoriteID` empty → top 3.
+    func f1FocusWindow(favoriteID: String) -> [Competitor] {
+        let ordered = driversByPosition
+        guard !ordered.isEmpty else { return [] }
+        if let idx = ordered.firstIndex(where: { $0.id == favoriteID }) {
+            let lower = max(0, idx - 1)
+            let upper = min(ordered.count - 1, idx + 1)
+            return Array(ordered[lower...upper])
+        }
+        return Array(ordered.prefix(3))
     }
 
     /// A short, human countdown to the event for the menu bar, e.g.

@@ -61,10 +61,45 @@ private struct GlobalSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             menuBarSection
+            windowSection
             refreshSection
             startupSection
         }
         .padding(14)
+    }
+
+    // MARK: Floating window
+
+    private var windowSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsSectionHeader("Floating Windows")
+
+            Toggle(isOn: Binding(
+                get: { settings.autoPin },
+                set: { settings.autoPin = $0
+                       PinnedWindowManager.shared.sync(settings: settings, store: store) }
+            )) {
+                Text("Auto-pin the priority sport when live").font(.system(size: 13))
+            }
+            .toggleStyle(.switch).controlSize(.small)
+            Text("Shows one floating window following your preferred sport's live event, or any live event if it's idle.")
+                .font(.caption2).foregroundStyle(.secondary)
+
+            Divider().padding(.vertical, 2)
+
+            Text("Pin a sport to its own small always-on-top window (shown only while it's live):")
+                .font(.caption2).foregroundStyle(.secondary)
+            ForEach(Sport.allCases) { sport in
+                CheckRow(
+                    title: sport.title,
+                    symbol: sport.menuBarSymbol,
+                    isOn: settings.pinnedSports.contains(sport)
+                ) {
+                    settings.togglePinned(sport)
+                    PinnedWindowManager.shared.sync(settings: settings, store: store)
+                }
+            }
+        }
     }
 
     // MARK: Startup

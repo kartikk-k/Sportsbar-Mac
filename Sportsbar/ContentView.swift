@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 // MARK: - App entry
 
@@ -24,6 +25,20 @@ struct SportsbarApp: App {
             MenuBarLabel()
                 .environmentObject(settings)
                 .environmentObject(store)
+                .task {
+                    // Start data + restore pinned windows on launch, so both
+                    // work even if the popover is never opened.
+                    store.startAutoRefresh()
+                    store.startSimulationLoop()
+                    PinnedWindowManager.shared.sync(settings: settings, store: store)
+                }
+                // Reconcile windows whenever live data or settings change.
+                .onReceive(store.objectWillChange) { _ in
+                    PinnedWindowManager.shared.sync(settings: settings, store: store)
+                }
+                .onReceive(settings.objectWillChange) { _ in
+                    PinnedWindowManager.shared.sync(settings: settings, store: store)
+                }
         }
         .menuBarExtraStyle(.window)
     }
@@ -36,6 +51,7 @@ struct SportsbarApp: App {
 struct MenuBarLabel: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var store: SportsStore
+    @ObservedObject private var logos = LogoCache.shared
 
     private var resolver: MenuBarResolver {
         MenuBarResolver(
@@ -48,11 +64,28 @@ struct MenuBarLabel: View {
 
     var body: some View {
         let content = resolver.resolve(using: store)
-        HStack(spacing: 4) {
-            Image(systemName: content.symbol)
-            if let text = content.text {
-                Text(text)
-                    .foregroundStyle(content.isLiveHighlight ? Color.red : Color.primary)
+        // Live football with cached logos → one composed image (no SF icon).
+        if let fb = content.footballScore,
+           let composed = logos.composedFootballLabel(
+               homeURL: fb.homeLogoURL, awayURL: fb.awayLogoURL, score: fb.scoreText) {
+            Image(nsImage: composed)
+        } else if let f1 = content.f1Driver {
+            // F1: a single composed image (team logo + code + position). No SF
+            // icon — the team logo already reads as F1, and a standalone
+            // Image(nsImage:) is what MenuBarExtra renders reliably.
+            Image(nsImage: logos.composedF1Driver(
+                teamLogoURL: f1.teamLogoURL, colorHex: f1.teamColorHex,
+                code: f1.code, position: f1.position, badge: f1.badge))
+        } else {
+            HStack(spacing: 4) {
+                Image(systemName: content.symbol)
+                if let fb = content.footballScore {
+                    // Logos still downloading — show the score as a placeholder.
+                    Text(fb.scoreText).monospacedDigit()
+                } else if let text = content.text {
+                    Text(text)
+                        .foregroundStyle(content.isLiveHighlight ? Color.red : Color.primary)
+                }
             }
         }
     }
@@ -84,7 +117,12 @@ struct ContentView: View {
             selectedSport = settings.lastSport
             store.startAutoRefresh()
             store.startSimulationLoop()
+            PinnedWindowManager.shared.sync(settings: settings, store: store)
         }
+    }
+
+    private var isCurrentSportPinned: Bool {
+        settings.pinnedSports.contains(selectedSport)
     }
 
     // MARK: Header
@@ -101,6 +139,16 @@ struct ContentView: View {
                 }
             }
             .buttonStyle(.plain).help("Refresh")
+
+            // Pin the currently-selected sport to its own floating window.
+            Button {
+                settings.togglePinned(selectedSport)
+                PinnedWindowManager.shared.sync(settings: settings, store: store)
+            } label: {
+                Image(systemName: isCurrentSportPinned ? "pin.fill" : "pin")
+            }
+            .buttonStyle(.plain)
+            .help(isCurrentSportPinned ? "Unpin \(selectedSport.title)" : "Pin \(selectedSport.title)")
 
             Button {
                 withAnimation { showingSettings.toggle() }

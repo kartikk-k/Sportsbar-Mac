@@ -61,6 +61,24 @@ final class SportsStore: ObservableObject {
         events(for: sport).filter { $0.isLive }
     }
 
+    /// All currently-live events across every sport, preferred sport first.
+    func allLiveEvents(preferring preferred: Sport) -> [SportsEvent] {
+        Sport.allCases
+            .sorted { ($0 == preferred ? 0 : 1) < ($1 == preferred ? 0 : 1) }
+            .flatMap { liveEvents(for: $0) }
+    }
+
+    /// The single event to auto-pin: the preferred sport's live event, else any
+    /// live event (soonest-started).
+    func autoPinEvent(preferring preferred: Sport) -> SportsEvent? {
+        allLiveEvents(preferring: preferred).first
+    }
+
+    /// The live event for a sport (first one), if any.
+    func liveEvent(for sport: Sport) -> SportsEvent? {
+        liveEvents(for: sport).first
+    }
+
     /// The next upcoming (not-yet-started) event for a sport, soonest first.
     func nextUpcoming(for sport: Sport) -> SportsEvent? {
         events(for: sport)

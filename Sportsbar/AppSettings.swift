@@ -56,6 +56,11 @@ final class AppSettings: ObservableObject {
     @AppStorage("favoriteDriverName") var favoriteDriverName = ""
     @AppStorage("lastSport") private var lastSportRaw = Sport.football.rawValue
 
+    /// Sports the user has manually pinned to their own floating windows.
+    @AppStorage("pinnedSports") private var pinnedSportsRaw = ""
+    /// Auto-pin: keep one window on the priority sport's live event (else any).
+    @AppStorage("autoPin") var autoPin = false
+
     /// DEV: which sports to fake a live event for (comma-separated raw values).
     /// Temporary testing aid — lets us see live representations off-season.
     @AppStorage("simulatedLiveSports") private var simulatedLiveSportsRaw = ""
@@ -121,6 +126,23 @@ final class AppSettings: ObservableObject {
         var current = simulatedLiveSports
         if current.contains(sport) { current.remove(sport) } else { current.insert(sport) }
         simulatedLiveSports = current
+    }
+
+    /// Sports the user has pinned to floating windows.
+    var pinnedSports: Set<Sport> {
+        get {
+            Set(pinnedSportsRaw.split(separator: ",").compactMap { Sport(rawValue: String($0)) })
+        }
+        set {
+            pinnedSportsRaw = newValue.map(\.rawValue).sorted().joined(separator: ",")
+            objectWillChange.send()
+        }
+    }
+
+    func togglePinned(_ sport: Sport) {
+        var current = pinnedSports
+        if current.contains(sport) { current.remove(sport) } else { current.insert(sport) }
+        pinnedSports = current
     }
 
     /// Build the ESPN endpoints to fetch for a given sport.
