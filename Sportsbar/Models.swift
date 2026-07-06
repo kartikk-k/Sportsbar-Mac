@@ -19,10 +19,20 @@ enum Sport: String, CaseIterable, Identifiable, Codable {
     }
 
     /// SF Symbol used in the tab bar.
+    /// Symbol used in the in-popover tab bar.
     var symbol: String {
         switch self {
         case .football: return "soccerball"
         case .formula1: return "flag.checkered"
+        case .mma: return "figure.boxing"
+        }
+    }
+
+    /// Symbol shown in the macOS menu bar for this sport.
+    var menuBarSymbol: String {
+        switch self {
+        case .football: return "soccerball.inverse"
+        case .formula1: return "steeringwheel.and.hands"
         case .mma: return "figure.boxing"
         }
     }
@@ -86,6 +96,9 @@ struct SportsEvent: Identifiable, Codable, Hashable {
     /// Sub-label describing the event context (weight class, session type…).
     var note: String?
 
+    /// Country flag emoji (e.g. F1 Grand Prix host country), if known.
+    var flag: String?
+
     var isLive: Bool { state == .live }
 
     /// The two headline competitors, if this is a head-to-head event.
@@ -101,5 +114,37 @@ struct SportsEvent: Identifiable, Codable, Hashable {
         guard let h = homeCompetitor, let a = awayCompetitor,
               let hs = h.score, let as_ = a.score else { return nil }
         return "\(h.shortName) \(hs)–\(as_) \(a.shortName)"
+    }
+
+    /// A short, human countdown to the event for the menu bar, e.g.
+    /// `7d`, `18h`, `1h25m`. Returns nil if the date is unknown or in the past.
+    var countdownLabel: String? {
+        guard date != .distantFuture else { return nil }
+        let seconds = date.timeIntervalSinceNow
+        guard seconds > 0 else { return nil }
+        return SportsEvent.formatCountdown(seconds)
+    }
+
+    /// Formats a positive interval into a compact, human-readable countdown:
+    /// - ≥ 1 day  → whole days, rounded up ("7d")
+    /// - 2h–24h   → whole hours ("18h")
+    /// - < 2h     → hours + minutes ("1h25m"), or minutes only ("42m")
+    static func formatCountdown(_ seconds: TimeInterval) -> String {
+        let totalMinutes = Int(seconds / 60)
+        let days = seconds / 86_400
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+
+        if seconds >= 86_400 {
+            // Round up so "6 days 3 hours" reads as "7d", matching how people count.
+            return "\(Int(ceil(days)))d"
+        }
+        if seconds >= 7_200 {           // 2 hours or more (but under a day)
+            return "\(hours)h"
+        }
+        if hours >= 1 {                 // under 2 hours: show hours + minutes
+            return "\(hours)h\(minutes)m"
+        }
+        return "\(max(minutes, 1))m"    // under an hour: minutes (never "0m")
     }
 }

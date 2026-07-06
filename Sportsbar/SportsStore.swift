@@ -15,9 +15,12 @@ final class SportsStore: ObservableObject {
     private let settings: AppSettings
     private var refreshTask: Task<Void, Never>?
 
-    /// Poll faster when something is live, slower otherwise.
+    /// Poll at the user's live interval when something is live, else the fixed
+    /// idle interval.
     private var refreshInterval: TimeInterval {
-        hasLiveEvents ? 30 : 120
+        hasLiveEvents
+            ? settings.liveRefreshSeconds
+            : AppSettings.idleRefreshSeconds
     }
 
     var hasLiveEvents: Bool {
@@ -43,13 +46,48 @@ final class SportsStore: ObservableObject {
         events(for: sport).filter { $0.isLive }
     }
 
-    /// The single most relevant event across all sports for the menu bar label.
-    var headlineEvent: SportsEvent? {
-        let all = eventsBySport.values.flatMap { $0 }
-        if let live = all.filter({ $0.isLive }).min(by: { $0.date < $1.date }) {
-            return live
+    /// The next upcoming (not-yet-started) event for a sport, soonest first.
+    func nextUpcoming(for sport: Sport) -> SportsEvent? {
+        events(for: sport)
+            .filter { $0.state == .pre && $0.date > Date() }
+            .min(by: { $0.date < $1.date })
+    }
+
+    /// The live event to surface in the menu bar, honouring the preferred sport:
+    /// if the preferred sport is live, it wins; otherwise the soonest live event.
+    func headlineLiveEvent(preferring preferred: Sport) -> SportsEvent? {
+        if let preferredLive = liveEvents(for: preferred).min(by: { $0.date < $1.date }) {
+            return preferredLive
         }
-        return all.filter { $0.state == .pre }.min(by: { $0.date < $1.date })
+        let allLive = Sport.allCases.flatMap { liveEvents(for: $0) }
+        return allLive.min(by: { $0.date < $1.date })
+    }
+
+    /// How soon an event must start to override the preferred sport in the
+    /// menu bar. Anything sooner than this is treated as "imminent".
+    static let imminentWindow: TimeInterval = 24 * 3600
+
+    /// The next-event to surface when nothing is live.
+    ///
+    /// Priority:
+    /// 1. Any event starting within the imminent window (24h) — soonest first —
+    ///    regardless of preferred sport. A race 12 days out shouldn't hide a
+    ///    match kicking off in 9 hours.
+    /// 2. Otherwise the preferred sport's next event.
+    /// 3. Otherwise the soonest event across all sports.
+    func headlineUpcomingEvent(preferring preferred: Sport) -> SportsEvent? {
+        let soonest = Sport.allCases
+            .compactMap { nextUpcoming(for: $0) }
+            .sorted(by: { $0.date < $1.date })
+
+        if let imminent = soonest.first,
+           imminent.date.timeIntervalSinceNow <= Self.imminentWindow {
+            return imminent
+        }
+        if let preferredNext = nextUpcoming(for: preferred) {
+            return preferredNext
+        }
+        return soonest.first
     }
 
     func refresh(sport: Sport) async {

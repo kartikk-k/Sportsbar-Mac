@@ -14,6 +14,40 @@ private struct ESPNScoreboard: Decodable {
 private struct ESPNLeague: Decodable {
     let name: String?
     let abbreviation: String?
+    let calendar: [ESPNCalendarEntry]?
+}
+
+/// A calendar entry. ESPN returns these either as plain date strings (football)
+/// or as rich objects with a label and dates (F1, MMA). We only keep the rich
+/// form; string entries decode to an empty entry we later ignore.
+private struct ESPNCalendarEntry: Decodable {
+    let label: String?
+    let startDate: String?
+    let endDate: String?
+    let eventRef: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case label, startDate, endDate, event
+    }
+    private enum EventKeys: String, CodingKey { case ref = "$ref" }
+
+    init(from decoder: Decoder) throws {
+        // String-form entries: swallow gracefully.
+        if let single = try? decoder.singleValueContainer(),
+           let _ = try? single.decode(String.self) {
+            label = nil; startDate = nil; endDate = nil; eventRef = nil
+            return
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decodeIfPresent(String.self, forKey: .label)
+        startDate = try c.decodeIfPresent(String.self, forKey: .startDate)
+        endDate = try c.decodeIfPresent(String.self, forKey: .endDate)
+        if let ev = try? c.nestedContainer(keyedBy: EventKeys.self, forKey: .event) {
+            eventRef = try? ev.decode(String.self, forKey: .ref)
+        } else {
+            eventRef = nil
+        }
+    }
 }
 
 private struct ESPNEvent: Decodable {
@@ -123,16 +157,34 @@ struct LeagueEndpoint: Identifiable, Hashable {
 /// Fetches and normalises ESPN scoreboard data.
 struct ESPNService {
     private let session: URLSession
-    private let isoFormatter: ISO8601DateFormatter
+
+    /// ESPN returns timestamps like `2026-07-11T21:00Z` — no seconds — which the
+    /// standard `.withInternetDateTime` parser rejects. We try a couple of
+    /// explicit formats so dates always parse.
+    private static let dateFormatters: [DateFormatter] = {
+        let patterns = ["yyyy-MM-dd'T'HH:mmXXXXX", "yyyy-MM-dd'T'HH:mm:ssXXXXX"]
+        return patterns.map { pattern in
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(identifier: "UTC")
+            f.dateFormat = pattern
+            return f
+        }
+    }()
+
+    private func parseDate(_ string: String?) -> Date? {
+        guard let string, !string.isEmpty else { return nil }
+        for formatter in Self.dateFormatters {
+            if let date = formatter.date(from: string) { return date }
+        }
+        return nil
+    }
 
     init() {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         self.session = URLSession(configuration: config)
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        self.isoFormatter = f
     }
 
     /// Fetch and merge events for a set of league endpoints belonging to one sport.
@@ -180,10 +232,62 @@ struct ESPNService {
         }
 
         let board = try JSONDecoder().decode(ESPNScoreboard.self, from: data)
-        let leagueName = board.leagues?.first?.name ?? endpoint.displayName
+        let league = board.leagues?.first
+        let leagueName = league?.name ?? endpoint.displayName
 
-        return (board.events ?? []).compactMap { raw in
+        var events = (board.events ?? []).compactMap { raw in
             normalise(raw, sport: sport, leagueName: leagueName)
+        }
+
+        // The scoreboard often returns only the current/last event. For sports
+        // whose calendar lists named future events (F1 races, MMA cards), fold
+        // those in so the "next event" is available even in a quiet week.
+        if sport == .formula1 || sport == .mma {
+            events += upcomingFromCalendar(
+                league?.calendar ?? [],
+                sport: sport,
+                leagueName: leagueName,
+                existing: events
+            )
+        }
+        return events
+    }
+
+    /// Build lightweight scheduled events from calendar entries that lie in the
+    /// future and aren't already represented by a live scoreboard event.
+    private func upcomingFromCalendar(
+        _ calendar: [ESPNCalendarEntry],
+        sport: Sport,
+        leagueName: String,
+        existing: [SportsEvent]
+    ) -> [SportsEvent] {
+        let now = Date()
+        let existingNames = Set(existing.map { $0.name })
+
+        return calendar.compactMap { entry -> SportsEvent? in
+            guard let label = entry.label, !label.isEmpty,
+                  let start = parseDate(entry.startDate), start > now,
+                  !existingNames.contains(label) else { return nil }
+
+            // Stable id derived from the event ref, else the label.
+            let id = entry.eventRef?
+                .components(separatedBy: "/events/").last?
+                .components(separatedBy: "?").first ?? "cal-\(label)"
+
+            return SportsEvent(
+                id: id,
+                sport: sport,
+                name: label,
+                shortName: label,
+                league: leagueName,
+                date: start,
+                state: .pre,
+                statusDetail: "Scheduled",
+                venue: nil,
+                competitors: [],
+                note: nil,
+                flag: sport == .formula1 ? CountryFlags.flag(forRaceName: label) : nil
+            )
         }
     }
 
@@ -194,7 +298,7 @@ struct ESPNService {
 
         let statusType = comp.status?.type
         let state = EventState(espnState: statusType?.state ?? "pre")
-        let date = isoFormatter.date(from: comp.date ?? raw.date ?? "") ?? Date.distantFuture
+        let date = parseDate(comp.date) ?? parseDate(raw.date) ?? Date.distantFuture
 
         let competitors: [Competitor] = (comp.competitors ?? []).map { c in
             let isHome = (c.homeAway ?? "home") == "home"
@@ -232,10 +336,12 @@ struct ESPNService {
             venue = comp.venue?.fullName.map { "\($0), \(city)" } ?? city
         }
 
+        let name = raw.name ?? raw.shortName ?? "Event"
+
         return SportsEvent(
             id: raw.id,
             sport: sport,
-            name: raw.name ?? raw.shortName ?? "Event",
+            name: name,
             shortName: raw.shortName ?? raw.name ?? "Event",
             league: leagueName,
             date: date,
@@ -243,7 +349,8 @@ struct ESPNService {
             statusDetail: statusDetail,
             venue: venue,
             competitors: competitors,
-            note: comp.type?.text ?? comp.type?.abbreviation
+            note: comp.type?.text ?? comp.type?.abbreviation,
+            flag: sport == .formula1 ? CountryFlags.flag(forRaceName: name) : nil
         )
     }
 

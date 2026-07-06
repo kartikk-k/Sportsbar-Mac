@@ -15,14 +15,37 @@ private let dayTimeFormatter: DateFormatter = {
 }()
 
 extension SportsEvent {
-    /// Human friendly time label for an upcoming event.
-    var scheduleLabel: String {
+    /// Absolute date/time of the event, e.g. "Tue 7 Jul · 12:30 am".
+    var scheduleDateLabel: String {
         if date == .distantFuture { return "TBD" }
-        if date > Date() {
-            let rel = relativeDateFormatter.localizedString(for: date, relativeTo: Date())
-            return "\(dayTimeFormatter.string(from: date)) (\(rel))"
-        }
         return dayTimeFormatter.string(from: date)
+    }
+
+    /// Relative countdown without brackets, e.g. "in 9 hr", shown on the right.
+    /// nil when the event isn't in the future.
+    var scheduleRelativeLabel: String? {
+        guard date != .distantFuture, date > Date() else { return nil }
+        return relativeDateFormatter.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+/// The schedule line for an upcoming event: absolute date on the left, the
+/// relative countdown (no brackets) pushed to the right on the same line.
+struct ScheduleLine: View {
+    let event: SportsEvent
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(event.scheduleDateLabel)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            if let rel = event.scheduleRelativeLabel {
+                Text(rel)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
@@ -71,9 +94,7 @@ struct FootballRow: View {
             teamLine(event.awayCompetitor)
 
             if event.state == .pre {
-                Text(event.scheduleLabel)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                ScheduleLine(event: event)
             }
         }
         .padding(.vertical, 6)
@@ -122,8 +143,12 @@ struct FormulaRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image(systemName: "flag.checkered")
-                    .foregroundStyle(.secondary)
+                if let flag = event.flag {
+                    Text(flag).font(.system(size: 15))
+                } else {
+                    Image(systemName: "flag.checkered")
+                        .foregroundStyle(.secondary)
+                }
                 Text(event.name)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
@@ -157,7 +182,7 @@ struct FormulaRow: View {
                 if let venue = event.venue {
                     Text(venue).font(.caption2).foregroundStyle(.secondary)
                 }
-                Text(event.scheduleLabel).font(.caption2).foregroundStyle(.secondary)
+                ScheduleLine(event: event)
             }
         }
         .padding(.vertical, 6)
@@ -208,7 +233,7 @@ struct MMARow: View {
             }
 
             if event.state == .pre {
-                Text(event.scheduleLabel).font(.caption2).foregroundStyle(.secondary)
+                ScheduleLine(event: event)
             }
         }
         .padding(.vertical, 6)

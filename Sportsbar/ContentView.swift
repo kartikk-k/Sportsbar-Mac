@@ -6,6 +6,7 @@ import SwiftUI
 struct SportsbarApp: App {
     @StateObject private var settings = AppSettings()
     @StateObject private var store: SportsStore
+    @StateObject private var launchAtLogin = LaunchAtLogin()
 
     init() {
         let settings = AppSettings()
@@ -18,6 +19,7 @@ struct SportsbarApp: App {
             ContentView()
                 .environmentObject(settings)
                 .environmentObject(store)
+                .environmentObject(launchAtLogin)
         } label: {
             MenuBarLabel()
                 .environmentObject(settings)
@@ -29,54 +31,30 @@ struct SportsbarApp: App {
 
 // MARK: - Menu bar label
 
-/// The content shown in the macOS menu bar, driven by the user's display mode.
+/// The content shown in the macOS menu bar. All the decision logic lives in
+/// `MenuBarResolver`; this view just renders its result next to the icon.
 struct MenuBarLabel: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var store: SportsStore
 
+    private var resolver: MenuBarResolver {
+        MenuBarResolver(
+            display: settings.menuBarDisplay,
+            showLiveScore: settings.showLiveScore,
+            preferredSport: settings.preferredSport,
+            favoriteDriverID: settings.favoriteDriverID
+        )
+    }
+
     var body: some View {
-        switch settings.menuBarDisplay {
-        case .iconOnly:
-            Image(systemName: "sportscourt.fill")
-        case .nextEvent:
-            HStack(spacing: 4) {
-                Image(systemName: "sportscourt.fill")
-                if let text = nextEventText {
-                    Text(text)
-                }
-            }
-        case .liveScore:
-            HStack(spacing: 4) {
-                Image(systemName: "sportscourt.fill")
-                if let text = liveText {
-                    Text(text)
-                }
+        let content = resolver.resolve(using: store)
+        HStack(spacing: 4) {
+            Image(systemName: content.symbol)
+            if let text = content.text {
+                Text(text)
+                    .foregroundStyle(content.isLiveHighlight ? Color.red : Color.primary)
             }
         }
-    }
-
-    private var nextEventText: String? {
-        guard let e = store.headlineEvent else { return nil }
-        if e.isLive { return liveText }
-        let rel = e.date.timeIntervalSinceNow
-        if rel < 0 { return e.sport.emoji }
-        let hours = Int(rel / 3600)
-        if hours < 1 { return "\(e.sport.emoji) <1h" }
-        if hours < 48 { return "\(e.sport.emoji) \(hours)h" }
-        return "\(e.sport.emoji) \(hours / 24)d"
-    }
-
-    private var liveText: String? {
-        // Prefer a live football score; otherwise show any live marker.
-        let live = Sport.allCases.flatMap { store.liveEvents(for: $0) }
-        guard let e = live.first else {
-            // Nothing live — fall back to icon only (return nil = just the icon).
-            return nil
-        }
-        if e.sport == .football, let score = e.compactScore {
-            return "\(e.sport.emoji) \(score)"
-        }
-        return "\(e.sport.emoji) LIVE"
     }
 }
 
@@ -100,8 +78,6 @@ struct ContentView: View {
                 Divider()
                 eventList
             }
-            Divider()
-            footer
         }
         .frame(width: 340, height: 460)
         .onAppear {
@@ -113,10 +89,18 @@ struct ContentView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack {
-            Image(systemName: "sportscourt.fill").foregroundStyle(.tint)
+        HStack(spacing: 14) {
             Text("Sportsbar").font(.headline)
             Spacer()
+            Button { Task { await store.refresh(sport: selectedSport) } } label: {
+                if store.loadingSports.contains(selectedSport) {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .buttonStyle(.plain).help("Refresh")
+
             Button {
                 withAnimation { showingSettings.toggle() }
             } label: {
@@ -124,6 +108,11 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .help(showingSettings ? "Back" : "Settings")
+
+            Button { NSApplication.shared.terminate(nil) } label: {
+                Image(systemName: "power")
+            }
+            .buttonStyle(.plain).help("Quit Sportsbar")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -132,18 +121,15 @@ struct ContentView: View {
     // MARK: Tabs
 
     private var sportTabs: some View {
-        Picker("Sport", selection: $selectedSport) {
-            ForEach(Sport.allCases) { sport in
-                Label(sport.title, systemImage: sport.symbol).tag(sport)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+        PillTabBar(
+            items: Sport.allCases.map {
+                .init(tab: $0, title: $0.title, symbol: $0.menuBarSymbol)
+            },
+            selection: $selectedSport,
+            onSelect: { settings.lastSport = $0 }
+        )
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .onChange(of: selectedSport) { _, newValue in
-            settings.lastSport = newValue
-        }
     }
 
     // MARK: List
@@ -215,28 +201,4 @@ struct ContentView: View {
         .padding()
     }
 
-    // MARK: Footer
-
-    private var footer: some View {
-        HStack {
-            if store.loadingSports.contains(selectedSport) {
-                ProgressView().controlSize(.mini)
-                Text("Refreshing…").font(.caption2).foregroundStyle(.secondary)
-            } else if let updated = store.lastUpdated {
-                Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button { Task { await store.refresh(sport: selectedSport) } } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .buttonStyle(.plain).help("Refresh")
-            Button { NSApplication.shared.terminate(nil) } label: {
-                Image(systemName: "power")
-            }
-            .buttonStyle(.plain).help("Quit Sportsbar")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-    }
 }

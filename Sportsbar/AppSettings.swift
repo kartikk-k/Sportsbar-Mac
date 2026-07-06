@@ -4,11 +4,11 @@ import Combine
 
 // MARK: - Menu bar display mode
 
-/// What the app renders in the macOS menu bar itself.
+/// What the app renders in the macOS menu bar itself. This is the base mode
+/// (a radio choice); showing live scores is a separate, independent toggle.
 enum MenuBarDisplay: String, CaseIterable, Identifiable, Codable {
     case iconOnly
     case nextEvent
-    case liveScore
 
     var id: String { rawValue }
 
@@ -16,7 +16,6 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .iconOnly: return "Icon only"
         case .nextEvent: return "Icon + next event"
-        case .liveScore: return "Icon + live score (when live)"
         }
     }
 }
@@ -50,14 +49,32 @@ struct FootballLeague: Identifiable, Hashable {
 @MainActor
 final class AppSettings: ObservableObject {
     @AppStorage("menuBarDisplay") private var menuBarDisplayRaw = MenuBarDisplay.iconOnly.rawValue
+    @AppStorage("showLiveScore") var showLiveScore = true
+    @AppStorage("preferredSport") private var preferredSportRaw = Sport.formula1.rawValue
     @AppStorage("selectedFootballLeagues") private var selectedFootballLeaguesRaw = ""
     @AppStorage("favoriteDriverID") var favoriteDriverID = ""
     @AppStorage("favoriteDriverName") var favoriteDriverName = ""
     @AppStorage("lastSport") private var lastSportRaw = Sport.football.rawValue
 
+    /// How often to poll while an event is LIVE, in seconds. User-adjustable
+    /// via a slider, clamped to [liveRefreshMin, liveRefreshMax].
+    @AppStorage("liveRefreshSeconds") var liveRefreshSeconds: Double = 60
+
+    static let liveRefreshMin: Double = 30       // 30 seconds
+    static let liveRefreshMax: Double = 300      // 5 minutes
+    /// Fixed poll interval when nothing is live (1 hour, per product decision).
+    static let idleRefreshSeconds: Double = 3600
+
     var menuBarDisplay: MenuBarDisplay {
         get { MenuBarDisplay(rawValue: menuBarDisplayRaw) ?? .iconOnly }
         set { menuBarDisplayRaw = newValue.rawValue; objectWillChange.send() }
+    }
+
+    /// The sport the menu bar prioritises: its live score wins when several are
+    /// live, and its next event is shown when nothing is live.
+    var preferredSport: Sport {
+        get { Sport(rawValue: preferredSportRaw) ?? .formula1 }
+        set { preferredSportRaw = newValue.rawValue; objectWillChange.send() }
     }
 
     var lastSport: Sport {
